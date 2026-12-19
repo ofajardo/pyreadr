@@ -1220,6 +1220,35 @@ class TestNarwhalified(unittest.TestCase):
         for k in kinds:
             self.assertDictEqual(k, {'f': ['value', 'NaN', 'value'], 'n': ['NaN', 'NaN', 'NaN']})
 
+    def test_write_nullable_integers(self):
+        values = {'Int8': [-128, None, 127], 'Int16': [-32768, None, 32767],
+                  'UInt8': [0, None, 255], 'UInt16': [0, None, 65535]}
+        if self.backend == "polars":
+            df = pl.DataFrame({name: pl.Series(data, dtype=getattr(pl, name)) for name, data in values.items()})
+        else:
+            df = pd.DataFrame({name: pd.Series(data, dtype=name) for name, data in values.items()})
+        path = os.path.join(self.write_data_folder, "test_nw_nullable_integers.Rds")
+        if os.path.isfile(path):
+            os.remove(path)
+        pyreadr.write_rds(path, df)
+        res = pyreadr.read_r(path, output_format="polars")[None]
+        for name, data in values.items():
+            self.assertEqual(res[name].dtype, pl.Int32)
+            self.assertListEqual(res[name].to_list(), data)
+
+    def test_write_integer_categories_with_na(self):
+        if self.backend != "pandas":
+            self.skipTest("polars categories are always strings")
+        categories = np.array([5, 3, 1], dtype=np.int32)
+        df = pd.DataFrame({'f': pd.Categorical([3, None, 1], categories=categories)})
+        path = os.path.join(self.write_data_folder, "test_nw_integer_categories.Rds")
+        if os.path.isfile(path):
+            os.remove(path)
+        pyreadr.write_rds(path, df)
+        col = pyreadr.read_r(path, output_format="polars")[None]['f']
+        self.assertEqual(col.dtype, pl.Int32)
+        self.assertListEqual(col.to_list(), [3, None, 1])
+
     def test_write_all_missing(self):
         # untyped columns with only missing values are logical in R (as c(NA, NA)); declared string columns stay
         # character. Read back with polars: logical -> Boolean, character -> String, numeric -> Float64

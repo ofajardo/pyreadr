@@ -174,10 +174,12 @@ def transform_data(nw_series, dtype, has_missing, dateformat, datetimeformat):
 
     # in non float columns NaN is missing (object columns, see get_pyreadr_column_types)
     if dtype == "INTEGER":
-        if is_object_column(nw_series):
+        # The NA sentinel need not be one of the allowed categories.
+        if is_object_column(nw_series) or nw_series.dtype == nw.Categorical:
             lst = nw_series.to_list()
             return [librdata_min_integer if is_missing(x) or is_nan(x) else int(x) for x in lst]
-        return nw_series.fill_null(librdata_min_integer).cast(nw.Int32).to_list()
+        # R's integer NA does not fit in narrower or unsigned columns.
+        return nw_series.cast(nw.Int32).fill_null(librdata_min_integer).to_list()
 
     elif dtype == "NUMERIC":
         # missing (polars null, pd.NA, None) is R's NA, NaN stays NaN
