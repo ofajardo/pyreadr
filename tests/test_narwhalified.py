@@ -1249,6 +1249,34 @@ class TestNarwhalified(unittest.TestCase):
         self.assertEqual(col.dtype, pl.Int32)
         self.assertListEqual(col.to_list(), [3, None, 1])
 
+    def test_write_numeric_categories_with_na(self):
+        # missing in a categorical is NA, not NaN (polars reads NA as null and NaN as NaN)
+        if self.backend != "pandas":
+            self.skipTest("polars categories are always strings")
+        cats = {'i64': [5, 3, 1], 'f64': [1.5, 2.5, 3.5]}
+        data = {'i64': [3, None, 1], 'f64': [2.5, None, 1.5]}
+        df = pd.DataFrame({k: pd.Categorical(data[k], categories=cats[k]) for k in cats})
+        path = os.path.join(self.write_data_folder, "test_nw_numeric_categories.Rds")
+        if os.path.isfile(path):
+            os.remove(path)
+        pyreadr.write_rds(path, df)
+        res = pyreadr.read_r(path, output_format="polars")[None]
+        for k in cats:
+            self.assertEqual(res[k].dtype, pl.Float64)
+            self.assertListEqual(res[k].to_list(), [float(x) if x is not None else None for x in data[k]])
+
+    def test_write_boolean_categories_with_na(self):
+        if self.backend != "pandas":
+            self.skipTest("polars categories are always strings")
+        df = pd.DataFrame({'f': pd.Categorical([True, None, False])})
+        path = os.path.join(self.write_data_folder, "test_nw_boolean_categories.Rds")
+        if os.path.isfile(path):
+            os.remove(path)
+        pyreadr.write_rds(path, df)
+        col = pyreadr.read_r(path, output_format="polars")[None]['f']
+        self.assertEqual(col.dtype, pl.Boolean)
+        self.assertListEqual(col.to_list(), [True, None, False])
+
     def test_write_all_missing(self):
         # untyped columns with only missing values are logical in R (as c(NA, NA)); declared string columns stay
         # character. Read back with polars: logical -> Boolean, character -> String, numeric -> Float64

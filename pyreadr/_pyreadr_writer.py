@@ -182,12 +182,14 @@ def transform_data(nw_series, dtype, has_missing, dateformat, datetimeformat):
         return nw_series.cast(nw.Int32).fill_null(librdata_min_integer).to_list()
 
     elif dtype == "NUMERIC":
-        # missing (polars null, pd.NA, None) is R's NA, NaN stays NaN
+        # missing (polars null, pd.NA, None) is R's NA, NaN stays NaN. Exception: in a categorical NaN is how
+        # pandas shows a missing value
         lst = nw_series.to_list()
-        return [r_na_real if is_missing(x) else x for x in lst]
+        categorical = nw_series.dtype == nw.Categorical or isinstance(nw_series.dtype, nw.Enum)
+        return [r_na_real if is_missing(x) or (categorical and is_nan(x)) else x for x in lst]
 
     elif dtype == "LOGICAL":
-        if is_object_column(nw_series) or nw_series.dtype == nw.Unknown:
+        if is_object_column(nw_series) or nw_series.dtype in (nw.Unknown, nw.Categorical):
             lst = nw_series.to_list()
             return [librdata_min_integer if is_missing(x) or is_nan(x) else int(x) for x in lst]
         return nw_series.cast(nw.Int32).fill_null(librdata_min_integer).to_list()
