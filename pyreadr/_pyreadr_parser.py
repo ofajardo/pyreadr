@@ -534,6 +534,8 @@ class PyreadrParser(Parser):
             if self._slicing_rows(table):
                 table.columns[index] = self._slice_rows(table.columns[index])
             self.pending_text_column = None
+            # the unsliced list can be freed
+            self.text_values = None
 
     def set_timezone(self, timezone):
         self.timezone = timezone
@@ -585,8 +587,9 @@ class PyreadrParser(Parser):
                     data = self._slice_rows(data)
                 self.current_table.columns.append(data)
             else:
-                # character column: the values come with handle_text_value
-                self.current_table.columns.append(list())
+                # character column: Parser appends the values to this list
+                self.text_values = list()
+                self.current_table.columns.append(self.text_values)
                 self.pending_text_column = (self.current_table, self.column_index)
 
     def handle_column_name(self, name, index):
@@ -630,16 +633,6 @@ class PyreadrParser(Parser):
                 if index < self.row_offset or (self.row_limit and index >= self.row_offset + self.row_limit):
                     return
             self.current_table.row_names.append(name)
-
-    def handle_text_value(self, name, index):
-        """
-        For character vectors this will be called once per row and will retrieve the string value for that row.
-        :param name: str: string value for the row
-        :param index: int: index of the row
-        :return:
-        """
-        if self.parse_current_table:
-            self.current_table.columns[self.column_index].append(name)
 
     def handle_value_label(self, name, index):
         """

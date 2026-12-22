@@ -233,6 +233,8 @@ cdef class Parser:
     cdef int _fd
     cdef int _row_count
     cdef int _var_count
+    # list for the current character column; if None, handle_text_value is called
+    cdef public list text_values
     parse_current_table = True
     output_format = "pandas"
     encoding = None
@@ -421,12 +423,16 @@ cdef class Parser:
 
     cdef __handle_text_value(self, const char *value, int index):
         if value != NULL:
-            self.handle_text_value(value, index)
+            new_value = value
+        elif self.output_format == "polars":
+            new_value = None
         else:
-            if self.output_format == "polars":
-                self.handle_text_value(None, index)
-            else:
-                self.handle_text_value(np.nan, index)
+            new_value = np.nan
+        # much faster than a method call per value
+        if self.text_values is not None:
+            self.text_values.append(new_value)
+        else:
+            self.handle_text_value(new_value, index)
 
     cdef __handle_value_label(self, const char *value, int index):
         # NULL is a NA factor level (addNA in R)
