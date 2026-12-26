@@ -31,6 +31,7 @@ pyreadr_to_librdata_types = {"INTEGER": "INTEGER", "NUMERIC": "NUMERIC",
                         "DATETIME":"CHARACTER", "FACTOR": "INTEGER"}
 
 librdata_min_integer = -2147483648
+librdata_max_integer = 2147483647
 # R's NA for doubles (NA_real_): a NaN with 1954 in the low word. A plain NaN is NaN in R, not NA
 r_na_real = struct.unpack("<d", struct.pack("<Q", 0x7FF00000000007A2))[0]
 
@@ -134,7 +135,9 @@ def get_pyreadr_column_types(nw_df):
                 continue
             if curtype in (int, np.int8, np.int16, np.int32, np.int64,
                            np.uint8, np.uint16, np.uint32, np.uint64):
-                result[col_name] = "INTEGER"
+                # R integers have 32 bits and the lowest one is NA, others are numeric as in Int64 columns
+                fits = all(librdata_min_integer < x <= librdata_max_integer for x in typed)
+                result[col_name] = "INTEGER" if fits else "NUMERIC"
             elif curtype == float:
                 result[col_name] = "NUMERIC"
             elif curtype == bool:
@@ -182,11 +185,13 @@ def transform_data(nw_series, dtype, has_missing, dateformat, datetimeformat):
         return nw_series.cast(nw.Int32).fill_null(librdata_min_integer).to_list()
 
     elif dtype == "NUMERIC":
-        # missing (polars null, pd.NA, None) is R's NA, NaN stays NaN. Exception: in a categorical NaN is how
-        # pandas shows a missing value
+        # missing (polars null, pd.NA, None) is R's NA, NaN stays NaN. Exception: in a categorical and in an object
+        # column of (large) integers NaN is how pandas shows a missing value
         lst = nw_series.to_list()
-        categorical = nw_series.dtype == nw.Categorical or isinstance(nw_series.dtype, nw.Enum)
-        return [r_na_real if is_missing(x) or (categorical and is_nan(x)) else x for x in lst]
+        nan_is_na = (nw_series.dtype == nw.Categorical or isinstance(nw_series.dtype, nw.Enum)
+                     or (is_object_column(nw_series)
+                         and not all(is_missing(x) or isinstance(x, float) for x in lst)))
+        return [r_na_real if is_missing(x) or (nan_is_na and is_nan(x)) else x for x in lst]
 
     elif dtype == "LOGICAL":
         if is_object_column(nw_series) or nw_series.dtype in (nw.Unknown, nw.Categorical):

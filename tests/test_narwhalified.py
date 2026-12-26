@@ -1277,6 +1277,27 @@ class TestNarwhalified(unittest.TestCase):
         self.assertEqual(col.dtype, pl.Boolean)
         self.assertListEqual(col.to_list(), [True, None, False])
 
+    def test_write_large_integers_in_object_columns(self):
+        # integers that R cannot hold as integer are numeric, as in int64 columns; missing is NA, not NaN
+        if self.backend != "pandas":
+            self.skipTest("object columns are pandas only")
+        data = {'large': [5000000000, None, 1], 'nan': [5000000000, np.nan, 1], 'negative': [-5000000000, pd.NA, 1],
+                'numpy': [np.int64(5000000000), None, np.int64(1)], 'max': [2147483648, None, 1],
+                # R uses this value for NA
+                'min': [-2147483648, None, 1]}
+        df = pd.DataFrame({k: pd.Series(v, dtype=object) for k, v in data.items()})
+        df['fits'] = pd.Series([-2147483647, None, 2147483647], dtype=object)
+        path = os.path.join(self.write_data_folder, "test_nw_large_integers_object.Rds")
+        if os.path.isfile(path):
+            os.remove(path)
+        pyreadr.write_rds(path, df)
+        res = pyreadr.read_r(path, output_format="polars")[None]
+        for k, v in data.items():
+            self.assertEqual(res[k].dtype, pl.Float64)
+            self.assertListEqual(res[k].to_list(), [float(v[0]), None, 1.0])
+        self.assertEqual(res['fits'].dtype, pl.Int32)
+        self.assertListEqual(res['fits'].to_list(), [-2147483647, None, 2147483647])
+
     def test_write_all_missing(self):
         # untyped columns with only missing values are logical in R (as c(NA, NA)); declared string columns stay
         # character. Read back with polars: logical -> Boolean, character -> String, numeric -> Float64
